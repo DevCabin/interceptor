@@ -8,7 +8,7 @@ const root = join(__dirname, "..");
 const html = readFileSync(join(root, "index.html"), "utf8");
 const script = html.match(/<script>([\s\S]+)<\/script>/)[1];
 
-function boot(saved = null, playRejected = false) {
+function boot(saved = null, playRejected = false, AudioContext) {
   const canvasContext = new Proxy({}, {
     get(obj, key) { return obj[key] ?? (() => ({ addColorStop() {}, width: 0 })); },
   });
@@ -39,7 +39,7 @@ function boot(saved = null, playRejected = false) {
     getElementById: id => nodes[id], createElement: () => element(), documentElement: {},
     hidden: false,
   });
-  const window = Object.assign(element(), { innerWidth: 800, innerHeight: 400 });
+  const window = Object.assign(element(), { innerWidth: 800, innerHeight: 400, AudioContext });
   const prefs = { getItem: () => saved, setItem: (_, value) => { saved = value; } };
   const context = createContext({
     document, window, localStorage: prefs, navigator: { userAgent: "" },
@@ -48,6 +48,7 @@ function boot(saved = null, playRejected = false) {
   runInContext(script, context);
   return {
     soundtrack, document, nodes, window, prefs,
+    setEngine: (speed, running) => runInContext(`AudioSys.ensure(); AudioSys.engine(${speed}, ${running});`, context),
     state: () => window.__test.G.state,
     key: code => window.fire("keydown", {code}),
     tick: () => runInContext("update(1/60)", context),
@@ -122,4 +123,23 @@ test("saved legacy mute is respected; blocked music does not block driving", asy
   await Promise.resolve();
   assert.equal(blocked.state(), "play");
   assert.equal(blocked.soundtrack.playing, false);
+});
+
+
+test("only the engine bed is reduced and it still rises with speed", () => {
+  const gains = [];
+  const param = () => ({value:0, setTargetAtTime(next) { this.value=next; }});
+  class FakeAudio {
+    createGain() { const gain=param();gains.push(gain);return {gain,connect() {}}; }
+    createOscillator() { return {frequency:param(),connect() {},start() {}}; }
+    createBiquadFilter() { return {frequency:param(),connect() {}}; }
+  }
+  const app=boot(null,false,FakeAudio);
+  app.setEngine(0,true);
+  assert.equal(gains[0].value,0.55);
+  assert.ok(Math.abs(gains[1].value-0.018)<1e-9);
+  app.setEngine(1,true);
+  assert.ok(Math.abs(gains[1].value-0.038)<1e-9);
+  app.setEngine(1,false);
+  assert.equal(gains[1].value,0);
 });

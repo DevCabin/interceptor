@@ -128,7 +128,7 @@ The CSS on the canvas sets `touch-action: none` and we handle pointer events our
 
 ### 6. Audio is synthesized, not sampled (audio region)
 
-`AudioSys` builds the engine, gunfire, explosions, and pickups with Web Audio. The
+`AudioSys` builds the engine, gunfire, explosions, and pickups with Web Audio. Tune `ENGINE_LEVEL` to adjust just the sustained engine without changing the soundtrack or the shared SFX gain. The
 supplied “Neon Groove” soundtrack is a separate looping HTML audio element backed
 by `assets/neon-groove.mp3`. The static MP3 has `preload="none"` and no autoplay.
 `startRun()` starts it in the player's gesture and seeks to zero, `setPause()` pauses

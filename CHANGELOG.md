@@ -10,6 +10,8 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- Lowered the continuous engine sound without changing music or other sound effects.
+
 - **`index.html` is now navigable.** The script is divided into 22 named `#region`
   sections (previously anonymous banner comments), each closing with a matching
   `// #endregion`. In VS Code, `Cmd/Ctrl+Shift+O` jumps straight to any section via

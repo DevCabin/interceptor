@@ -169,6 +169,7 @@ function mulberry32(seed) {
 const AudioSys = (() => {
   let ctx = null, master = null, muted = false;
   let engineOsc = null, engineGain = null, engineFilter = null;
+  const ENGINE_LEVEL = 0.4; // The sustained engine sits under music and one-shot SFX.
   let musicEnabled = true;
   const soundtrack = document.getElementById("soundtrack");
 
@@ -210,7 +211,7 @@ const AudioSys = (() => {
     engineOsc.frequency.setTargetAtTime(f, ctx.currentTime, 0.08);
     engineOsc._sub.frequency.setTargetAtTime(f * 0.5, ctx.currentTime, 0.08);
     engineFilter.frequency.setTargetAtTime(240 + speedPct * 900, ctx.currentTime, 0.1);
-    engineGain.gain.setTargetAtTime(running ? (0.045 + speedPct * 0.05) : 0, ctx.currentTime, 0.15);
+    engineGain.gain.setTargetAtTime(running ? ENGINE_LEVEL * (0.045 + speedPct * 0.05) : 0, ctx.currentTime, 0.15);
   }
 
   function noiseBurst(dur, vol, filterFreq, type = "lowpass") {
