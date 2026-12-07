@@ -30,6 +30,18 @@
     -webkit-touch-callout: none;
     -webkit-tap-highlight-color: transparent;
   }
+  #audio-controls {
+    position: fixed; z-index: 20;
+    top: max(11vh, calc(env(safe-area-inset-top) + 36px)); right: max(10px, env(safe-area-inset-right));
+    display: flex; gap: 5px;
+  }
+  #audio-controls button {
+    color: #ffd88f; background: #14090fe8; border: 1px solid #a76b42; padding: 0 7px;
+    font: bold 11px "Courier New", monospace; min-height: 44px; min-width: 58px;
+    touch-action: manipulation;
+  }
+  #audio-controls button[aria-pressed="false"] { color: #e8c4a8; border-color: #725141; }
+  #audio-controls button:focus-visible { outline: 2px solid #ffd88f; outline-offset: 2px; }
   #rotate {
     position: fixed; inset: 0; z-index: 50;
     display: none; flex-direction: column; align-items: center; justify-content: center;
@@ -44,6 +56,11 @@
 </head>
 <body>
 <canvas id="game"></canvas>
+<div id="audio-controls" role="group" aria-label="Game audio">
+  <button id="music-toggle" type="button" aria-label="Music" aria-pressed="true" aria-keyshortcuts="K">MUSIC ON</button>
+  <button id="sfx-toggle" type="button" aria-label="Sound effects" aria-pressed="true" aria-keyshortcuts="M">SFX ON</button>
+</div>
+<audio id="soundtrack" src="assets/neon-groove.mp3" preload="none" loop></audio>
 <div id="rotate">
   <div class="phone">📱</div>
   <h1>ROTATE DEVICE</h1>
@@ -69,7 +86,7 @@
    CORE
      config ................. CFG — every tuning constant in the game
      utils .................. clamp / lerp / rand / easing / RNG helpers
-     audio .................. AudioSys — Web Audio synth (no sound files)
+     audio .................. AudioSys — synthesized effects and soundtrack playback
      sprite factory ......... procedural art, rendered once at boot
      track .................. road segmentation + buildTrack()
      game state ............. G — all live state — resetGame(), announce()
@@ -148,11 +165,12 @@ function mulberry32(seed) {
 }
 
 // #endregion utils --------------------------------------------------------------------------------
-// #region audio: AudioSys — Web Audio synth (engine, guns, music) --------------------------------
+// #region audio: AudioSys — synthesized effects and soundtrack playback --------------------------------
 const AudioSys = (() => {
   let ctx = null, master = null, muted = false;
   let engineOsc = null, engineGain = null, engineFilter = null;
-  let musicTimer = null, musicStep = 0;
+  let musicEnabled = true;
+  const soundtrack = document.getElementById("soundtrack");
 
   function ensure() {
     if (ctx) return true;
@@ -248,35 +266,24 @@ const AudioSys = (() => {
     vanNear() { beep(392, 0.09, 0.13, "triangle"); beep(523, 0.14, 0.13, "triangle", 0.11); },
   };
 
-  // tiny synthwave bass sequencer, plays only while driving
-  const bassLine = [55, 0, 55, 65.4, 0, 55, 0, 49, 55, 0, 55, 65.4, 0, 73.4, 0, 65.4];
-  function music(on) {
-    if (!ctx) return;
-    if (on && !musicTimer) {
-      musicTimer = setInterval(() => {
-        if (muted) return;
-        const f = bassLine[musicStep % bassLine.length];
-        if (f) {
-          const o = ctx.createOscillator(); o.type = "triangle"; o.frequency.value = f;
-          const g = ctx.createGain();
-          const t = ctx.currentTime;
-          g.gain.setValueAtTime(0.11, t);
-          g.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
-          o.connect(g); g.connect(master);
-          o.start(t); o.stop(t + 0.24);
-        }
-        musicStep++;
-      }, 150);
-    } else if (!on && musicTimer) {
-      clearInterval(musicTimer); musicTimer = null;
+  function music(on, restart = false) {
+    if (restart && soundtrack.readyState > 0) soundtrack.currentTime = 0;
+    if (!on || !musicEnabled) {
+      soundtrack.pause();
+      return;
     }
+    // Called directly from the start/resume/toggle gesture; never autoplay on load.
+    soundtrack.play()?.catch(() => {});
+  }
+  function setMusicEnabled(enabled) {
+    musicEnabled = enabled;
   }
 
   function setMuted(m) {
     muted = m;
     if (master) master.gain.value = m ? 0 : 0.55;
   }
-  return { ensure, resume, engine, sfx, music, setMuted, get muted() { return muted; } };
+  return { ensure, resume, engine, sfx, music, setMuted, setMusicEnabled, get muted() { return muted; } };
 })();
 // #endregion audio --------------------------------------------------------------------------------
 // #region sprite factory — procedural art, rendered once at boot ----------------------------------
@@ -610,7 +617,7 @@ const G = {
   truckTimer: 8, dropIdx: 0,
   announce: [],            // { text, sub, t, max }
   shake: 0, dmgFlash: 0,
-  muted: false,
+  muted: false, musicEnabled: true,
   sectorFlash: 0,
   hasFired: false, usedSteer: false, fireHintShown: false,
 };
@@ -651,11 +658,17 @@ function loadStore() {
     if (!raw) return;
     const d = JSON.parse(raw);
     if (typeof d.hi === "number" && isFinite(d.hi) && d.hi >= 0) G.hi = Math.floor(d.hi);
-    if (typeof d.mute === "boolean") { G.muted = d.mute; AudioSys.setMuted(d.mute); }
+    if (typeof d.mute === "boolean") {
+      G.muted = d.mute; AudioSys.setMuted(d.mute);
+      // Older versions used one master mute; preserve it until the user opts in.
+      G.musicEnabled = !d.mute;
+    }
+    if (typeof d.music === "boolean") G.musicEnabled = d.music;
+    AudioSys.setMusicEnabled(G.musicEnabled);
   } catch (e) { /* corrupted storage: start fresh */ }
 }
 function saveStore() {
-  try { localStorage.setItem(STORE_KEY, JSON.stringify({ hi: G.hi, mute: G.muted })); } catch (e) {}
+  try { localStorage.setItem(STORE_KEY, JSON.stringify({ hi: G.hi, mute: G.muted, music: G.musicEnabled })); } catch (e) {}
 }
 
 // #endregion storage ------------------------------------------------------------------------------
@@ -746,6 +759,7 @@ function bindInput() {
   canvas.addEventListener("pointerleave", clear, opts);
 
   window.addEventListener("keydown", (e) => {
+    if (e.target?.closest?.("#audio-controls") && ["Space", "Enter"].includes(e.code)) return;
     if (e.repeat) { if (["ArrowLeft","ArrowRight","ArrowDown","ArrowUp","Space"].includes(e.code)) e.preventDefault(); return; }
     firstGesture();
     switch (e.code) {
@@ -764,6 +778,7 @@ function bindInput() {
       case "KeyV": fireOil(); break;
       case "KeyP": case "Escape": if (G.state === "play" || G.state === "pause") setPause(G.state === "play"); break;
       case "KeyM": toggleMute(); break;
+      case "KeyK": toggleMusic(); break;
       case "Enter": if (G.state === "title" || G.state === "over") startRun(); break;
     }
   });
@@ -781,21 +796,40 @@ function bindInput() {
 }
 
 let audioStarted = false;
-function firstGesture() {
+function firstGesture(allowFullscreen = true) {
   if (!audioStarted) {
     audioStarted = AudioSys.ensure();
     if (audioStarted) AudioSys.setMuted(G.muted);
   }
   AudioSys.resume();
   // best-effort fullscreen on phones (landscape already enforced by overlay)
-  if (/Android|iPhone|iPad/i.test(navigator.userAgent) && !document.fullscreenElement) {
+  if (allowFullscreen && /Android|iPhone|iPad/i.test(navigator.userAgent) && !document.fullscreenElement) {
     const el = document.documentElement;
     if (el.requestFullscreen) el.requestFullscreen().catch(() => {});
   }
 }
+const musicButton = document.getElementById("music-toggle");
+const sfxButton = document.getElementById("sfx-toggle");
+function syncAudioControls() {
+  for (const [button, label, on] of [[musicButton, "MUSIC", G.musicEnabled], [sfxButton, "SFX", !G.muted]]) {
+    button.setAttribute("aria-pressed", String(on));
+    button.textContent = label + (on ? " ON" : " OFF");
+  }
+}
+function toggleMusic() {
+  G.musicEnabled = !G.musicEnabled;
+  AudioSys.setMusicEnabled(G.musicEnabled);
+  AudioSys.music(G.state === "play");
+  syncAudioControls();
+  saveStore();
+}
+musicButton.addEventListener("click", toggleMusic);
+sfxButton.addEventListener("click", () => { firstGesture(false); toggleMute(); });
+
 function toggleMute() {
   G.muted = !G.muted;
   AudioSys.setMuted(G.muted);
+  syncAudioControls();
   saveStore();
 }
 function setPause(on) {
@@ -805,7 +839,7 @@ function setPause(on) {
 function startRun() {
   resetGame();
   G.state = "play";
-  AudioSys.music(true);
+  AudioSys.music(true, true);
   announce("WEAPONS HOT", "machine guns online — good hunting", 2.8);
 }
 
@@ -2183,7 +2217,7 @@ function drawTitleCrisp() {
     g.fillText("RIGHT THUMB — HOLD FIRE FOR GUNS · MSL · SMK · OIL", CW / 2, CH * 0.56);
   } else {
     g.fillText("← →  STEER     ↓  BRAKE     ↑  BOOST     SPACE  GUNS", CW / 2, CH * 0.51);
-    g.fillText("X  MISSILES      C  SMOKE      V  OIL      P  PAUSE      M  MUTE", CW / 2, CH * 0.56);
+    g.fillText("X  MISSILES      C  SMOKE      V  OIL      P  PAUSE      M  SFX      K  MUSIC", CW / 2, CH * 0.56);
   }
   g.fillStyle = "rgba(140,220,255,0.85)";
   g.font = Math.round(CH * 0.029) + "px 'Courier New', monospace";
@@ -2205,7 +2239,7 @@ function drawPause() {
   panel();
   qtext("PAUSED", W / 2, H * 0.42, Math.round(H * 0.085), { color: "#ffb45e", align: "center" });
   qtext("TAP OR PRESS P / ESC TO RESUME", W / 2, H * 0.50, Math.round(H * 0.034), { color: "rgba(255,220,170,0.8)", align: "center", weight: "normal" });
-  qtext("M — SOUND " + (G.muted ? "OFF" : "ON"), W / 2, H * 0.56, Math.round(H * 0.034), { color: "rgba(255,220,170,0.8)", align: "center", weight: "normal" });
+  qtext("M — SFX   /   K — MUSIC", W / 2, H * 0.56, Math.round(H * 0.034), { color: "rgba(255,220,170,0.8)", align: "center", weight: "normal" });
 }
 
 function drawOver() {
@@ -2334,6 +2368,7 @@ function resize() {
 buildSprites();
 buildTrack();
 loadStore();
+syncAudioControls();
 bindInput();
 resize();
 window.addEventListener("resize", resize);

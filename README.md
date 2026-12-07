@@ -4,7 +4,7 @@
 
 A first-person, mobile-first homage to the 1983 arcade classic **Spy Hunter**, rebuilt
 from the driver's point of view. Plain HTML + JS + Canvas in a single file — no
-libraries, no build step, no external assets. Full 8–16-bit pixel aesthetic: the whole
+libraries or build step. The bundled soundtrack is the only separate gameplay asset. Full 8–16-bit pixel aesthetic: the whole
 game renders into a low-resolution buffer (~427×240) with a hard-edged integer upscale,
 banded sky, chunky sprites, and CRT scanlines.
 
@@ -41,7 +41,12 @@ can't hold 60 fps.
 | Smoke screen | SMK (count shown) | C |
 | Oil slick | OIL (count shown) | V |
 | Pause | ❚❚ button | P or Esc |
-| Mute | — | M |
+| Music on/off | MUSIC | K |
+| Sound effects on/off | SFX | M |
+
+“Neon Groove” loops during each drive at a low mix level. It starts after you start the game,
+pauses with the game, and restarts from the beginning on a new run. Music and effects
+can be switched independently; both choices are saved on this device.
 
 ## Objective & systems
 
@@ -90,7 +95,7 @@ can't hold 60 fps.
   with splash damage.
 - **Armor** is lost to enemy fire and collisions. At zero, the Interceptor goes
   down. Sectors (difficulty) escalate every 3.5 km.
-- High score and mute preference persist in `localStorage` (this browser only).
+- High score and audio preferences persist in `localStorage` (this browser only).
 
 ## Key techniques
 

@@ -60,11 +60,11 @@ The `<script>` in `index.html` is organized into 22 `#region` sections, in depen
 |---|---|
 | `config` | `CFG` — every tuning constant in the game |
 | `utils` | `clamp`, `lerp`, easing, RNG helpers, `makeCanvas` |
-| `audio` | `AudioSys` — Web Audio synth: engine, guns, explosions, music |
+| `audio` | `AudioSys` — Web Audio effects plus HTML audio soundtrack |
 | `sprite factory` | All car/van/truck/pickup art, generated into offscreen canvases at boot |
 | `track` | `buildTrack()` — the road's curvature/elevation data (currently straight — see Roadmap hooks) |
 | `game state` | `G` — the single global state object — plus `resetGame()` and `announce()` |
-| `storage` | High score + mute persistence via localStorage |
+| `storage` | High score + audio preferences via localStorage |
 | `input` | Touch joystick, buttons, keyboard, pause-on-hide |
 | `weapons` | Fire functions: guns, missiles, seekers, oil, smoke, boost |
 | `spawning` | Traffic, enemies, trucks, pursuers, pickups |
@@ -128,7 +128,15 @@ The CSS on the canvas sets `touch-action: none` and we handle pointer events our
 
 ### 6. Audio is synthesized, not sampled (audio region)
 
-`AudioSys` builds everything from the Web Audio API at runtime: engine (oscillator pitch tracks speed), gunfire, explosions, pickups, and a chiptune music loop. There are no audio files. It must be resumed from a user gesture (mobile autoplay policy) — that's why `resume()` is called on every pointer/key handler. Mute persists via localStorage.
+`AudioSys` builds the engine, gunfire, explosions, and pickups with Web Audio. The
+supplied “Neon Groove” soundtrack is a separate looping HTML audio element backed
+by `assets/neon-groove.mp3`. The static MP3 has `preload="none"` and no autoplay.
+`startRun()` starts it in the player's gesture and seeks to zero, `setPause()` pauses
+or resumes its position, and game-over pauses it. If playback is denied or the file
+fails to load, the game still plays. The SFX toggle controls the Web Audio master gain;
+the Music toggle controls only the audio element. Both preferences share the existing
+localStorage record along with the high score; an old saved master mute migrates to
+both toggles off. Run `node --test tests/*.test.cjs` for playback lifecycle and input checks.
 
 ### 7. Entities and systems
 
@@ -147,7 +155,7 @@ Everything moving is a plain object in a list on `G`:
 
 ### 8. State, pause, and persistence
 
-`G.state` gates everything; `update()` early-outs for title/pause/over. The tab hiding itself auto-pauses (`visibilitychange`). High score and mute live in localStorage — nothing else is persisted, on purpose.
+`G.state` gates everything; `update()` early-outs for title/pause/over. The tab hiding itself auto-pauses (`visibilitychange`). High score and audio preferences live in localStorage — nothing else is persisted, on purpose.
 
 ---
 
