@@ -48,6 +48,10 @@ can't hold 60 fps.
 pauses with the game, and restarts from the beginning on a new run. Music and effects
 can be switched independently; both choices are saved on this device.
 
+## Highway weather
+
+The run starts dry at dusk. Around **0.65 km**, a rain shower rolls in: the sky darkens, wet lane paint catches the headlights, and traffic trails spray. Mist softens distant cars without hiding their lights. The road clears by **2.08 km**. Steering, grip, enemy behavior, and the soundtrack are unchanged.
+
 ## Objective & systems
 
 - **Survive and score.** Enemy kill 100, missile kill 150, oil spin-out 200,

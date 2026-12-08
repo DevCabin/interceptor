@@ -116,6 +116,12 @@ One subtlety you'll find if you stare at the code: **the near-road fill.** The n
 
 Speed boost also kicks the camera here: `zoom = 1 - 0.16 * boostEase()` tightens the FOV while boosting, which is most of the *feeling* of speed.
 
+### Night rain: view only, not handling
+
+In the rendering region of `index.html`, `RAIN_STRETCH` gives the entry, full-rain, clearing and exit distances in meters. `render(alpha)` reads the interpolated road position and calls `rainAt(rz)` for a 0–1 blend. That makes the shower follow the road rather than run on a wall-clock timer; pause freezes the scene and replay starts dry.
+
+The dry-to-wet palettes feed `drawSky()`, `drawWorld()`, and the mirror. The world renderer adds light to the pavement and fades distant car bodies into mist, while leaving taillights and close traffic readable. `drawWindshieldRain()` runs before the dashboard and HUD; reduced-motion mode keeps the rain streaks fixed and skips animated spray. The physics in `update()` deliberately doesn't read rain. To move the shower, edit the distances and run `node --test tests/*.test.cjs`; `window.__test.weather()` reports the blend at the car's current position.
+
 ### 4. The rearview mirror is a second renderer (mirror view region)
 
 The mirror is not a camera trick — it's an independent miniature projection that maps "meters behind the player" (`chaser.dist`) to mirror Y and scale, with its own horizon, rumble strips, and lane dashes. Pursuer sprites come from per-tier front-view variants (`Sprites["chaserF" + tierIdx]`) generated in the sprite factory. When you add anything the player should see coming from behind, it goes in this renderer, not the main one.

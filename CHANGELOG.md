@@ -31,6 +31,8 @@ identical 235 MPH boost peak. `file://` opening still works.
 
 ### Added
 
+- One distance-driven night shower with wet lane reflections, readable taillights, tire spray, and unchanged steering.
+
 - `DEVELOPERS.md`: the `// #region` convention added to Conventions, and a new gotcha —
   headless browsers throttle background tabs, which auto-pauses the game and can make a
   scripted test look like a game bug.

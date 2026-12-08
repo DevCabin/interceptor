@@ -1473,16 +1473,72 @@ function quad(x1, y1, x2, y2, x3, y3, x4, y4, color) {
   ctx.closePath(); ctx.fill();
 }
 
-function drawSky(hy) {
+// One distance-driven shower. It changes drawing only: never friction, spawns or hitboxes.
+const RAIN_STRETCH = Object.freeze({ enter: 650, full: 960, clear: 1660, exit: 2080 });
+const reduceWeatherMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ?? false;
+const DUSK_SKY = ["#150c28","#251339","#3a1a48","#552450","#753352","#9c4749","#c1633a","#e58a40","#f7a954"];
+const RAIN_SKY = ["#080e1f","#0b1527","#101b30","#151f34","#1c2c43","#22354d","#2b415a","#34516a","#3a5771"];
+function rainAt(z) {
+  const enter = easeInOut(clamp((z - RAIN_STRETCH.enter) / (RAIN_STRETCH.full - RAIN_STRETCH.enter), 0, 1));
+  const leave = easeInOut(clamp((RAIN_STRETCH.exit - z) / (RAIN_STRETCH.exit - RAIN_STRETCH.clear), 0, 1));
+  return enter * leave;
+}
+function weatherInk(dry, wet, amount) {
+  if (amount === 0) return dry;
+  if (amount === 1) return wet;
+  const a = parseInt(dry.slice(1), 16), b = parseInt(wet.slice(1), 16);
+  const c = shift => Math.round(lerp((a >> shift) & 255, (b >> shift) & 255, amount));
+  return "rgb(" + c(16) + "," + c(8) + "," + c(0) + ")";
+}
+// Reuse the colors across road strips rather than mixing colors hundreds of times each frame.
+const weatherPalettes = Array.from({length: 33}, (_, i) => {
+  const t = i / 32, ink = (a,b) => weatherInk(a,b,t);
+  return {
+    sky: DUSK_SKY.map((color,j) => ink(color,RAIN_SKY[j])),
+    groundA: ink("#a5713f","#2e3a4b"), groundB: ink("#9c6a3c","#253346"),
+    road: ink("#53535b","#202c40"), stripe: ink("#cfc9b0","#bddef2"),
+    curbA: ink("#b03030","#795261"), curbB: ink("#ddd5c5","#91a7bd"),
+    ridgeA: ink("#4a2447","#202d45"), ridgeB: ink("#331936","#152136"),
+    mirrorSky: [ink("#150c26","#080e1f"),ink("#47204a","#213249"),ink("#8a4038","#33516c")],
+    mirrorGround: ink("#6e4c30","#223143"), mirrorRoad: ink("#3a3a42","#182738"),
+    mirrorEdge: ink("#b9a08a","#768da4"),
+  };
+});
+const rainDrops = (() => {
+  const r = mulberry32(6179);
+  return Array.from({length:66}, () => [r(),r(),.48+r()*.68,.35+r()*.65]);
+})();
+function drawWindshieldRain(amount) {
+  if (amount <= .015) return;
+  ctx.save();
+  const time = reduceWeatherMotion ? 0 : G.time;
+  const limit = Math.round(rainDrops.length * amount * (W < 360 ? .74 : 1) * (reduceWeatherMotion ? .55 : 1));
+  // A single, low-cost path of short diagonal highlights. Draw before dashboard/HUD.
+  ctx.strokeStyle = "rgba(178,219,250," + (amount * .48).toFixed(3) + ")";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let i = 0; i < limit; i++) {
+    const [u,v,spd,len] = rainDrops[i];
+    const phase = (v + time * spd * .91) % 1;
+    const wind = (u + time * spd * .06) % 1;
+    const x = Math.round(wind * W), y = Math.round(phase * H * .82), h = Math.max(3, Math.round(H * .056 * len));
+    ctx.moveTo(x,y); ctx.lineTo(x-1-h*.28,y+h);
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawSky(hy, rain, palette) {
   // banded dusk sky — hard color strips, no gradients (16-bit convention)
-  const bands = ["#150c28", "#251339", "#3a1a48", "#552450", "#753352",
-                 "#9c4749", "#c1633a", "#e58a40", "#f7a954"];
+  const bands = palette.sky;
   const bh = hy / (bands.length - 1);
   for (let i = 0; i < bands.length; i++) {
     ctx.fillStyle = bands[i];
     ctx.fillRect(0, Math.floor(i * bh), W, Math.ceil(bh) + (i === bands.length - 1 ? 2 : 0));
   }
   // sun: stacked chunky discs, sinking into the horizon
+  ctx.save();
+  ctx.globalAlpha = 1 - rain;
   const sunX = W * 0.5 - (skyOff % 1) * W * 0.1;
   const sunY = hy - H * 0.018;
   ctx.fillStyle = "#e07a3a";
@@ -1493,11 +1549,12 @@ function drawSky(hy) {
   ctx.beginPath(); ctx.arc(sunX, sunY - H * 0.008, H * 0.05, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = "#fff0bd";
   ctx.fillRect(sunX - H * 0.02, sunY - H * 0.03, H * 0.04, H * 0.02);
+  ctx.restore();
   // mountain ridges (parallax with road curvature)
-  drawRidge(RIDGE_A, hy - 1, H * 0.075, "#4a2447", skyOff * 0.4);
-  drawRidge(RIDGE_B, hy + 1, H * 0.115, "#331936", skyOff * 0.9);
+  drawRidge(RIDGE_A, hy - 1, H * 0.075, palette.ridgeA, skyOff * 0.4);
+  drawRidge(RIDGE_B, hy + 1, H * 0.115, palette.ridgeB, skyOff * 0.9);
   // desert floor
-  ctx.fillStyle = "#9c6a3c";
+  ctx.fillStyle = palette.groundB;
   ctx.fillRect(0, hy, W, H - hy);
 }
 function drawRidge(heights, baseY, amp, color, off) {
@@ -1522,7 +1579,7 @@ function spriteFor(car) {
 }
 
 const carBuckets = [];
-function drawWorld(camY, rz, rx, alpha) {
+function drawWorld(camY, rz, rx, alpha, rain, palette) {
   const shift = horizonShift();
   ctx.save();
   ctx.translate(0, shift);
@@ -1574,9 +1631,15 @@ function drawWorld(camY, rz, rx, alpha) {
       if (t > 0) {
         const xT = a.x + t * (a.x - b.x), wT = a.w + t * (a.w - b.w);
         quad(a.x - a.w * 1.13, a.y, a.x + a.w * 1.13, a.y,
-             xT + wT * 1.13, yT, xT - wT * 1.13, yT, "#b03030");
+             xT + wT * 1.13, yT, xT - wT * 1.13, yT, palette.curbA);
         quad(a.x - a.w, a.y, a.x + a.w, a.y,
-             xT + wT, yT, xT - wT, yT, "#53535b");
+             xT + wT, yT, xT - wT, yT, palette.road);
+        if (rain > .015) {
+          const wash = ctx.createLinearGradient(0,a.y,0,H-shift);
+          wash.addColorStop(0,"rgba(133,180,216,"+(rain*.21).toFixed(3)+")");
+          wash.addColorStop(1,"rgba(98,147,191,"+(rain*.13).toFixed(3)+")");
+          quad(a.x-a.w*.64,a.y,a.x+a.w*.64,a.y,xT+wT*.64,yT,xT-wT*.64,yT,wash);
+        }
       }
     }
   }
@@ -1589,18 +1652,31 @@ function drawWorld(camY, rz, rx, alpha) {
     const parity = ((baseSegIdx + n) >> 1) % 2 === 0 && n < 90;
 
     // ground band
-    ctx.fillStyle = parity ? "#a5713f" : "#9c6a3c";
+    ctx.fillStyle = parity ? palette.groundA : palette.groundB;
     ctx.fillRect(0, p2.y, W, p1.y - p2.y);
     // rumble
     quad(p1.x - p1.w * 1.13, p1.y, p1.x + p1.w * 1.13, p1.y,
          p2.x + p2.w * 1.13, p2.y, p2.x - p2.w * 1.13, p2.y,
-         parity ? "#b03030" : "#ddd5c5");
+         parity ? palette.curbA : palette.curbB);
     // road — solid gray: the alternating parity bands flipped color in place each
     // segment crossing, which read as a jerky patch right in front of the
     // windshield where bands are tallest (George, 2026-11-07)
     quad(p1.x - p1.w, p1.y, p1.x + p1.w, p1.y,
          p2.x + p2.w, p2.y, p2.x - p2.w, p2.y,
-         "#53535b");
+         palette.road);
+    // Headlights pool over the wet roadway; paint and puddles catch narrow streaks.
+    if (rain > .015 && n < 42) {
+      const glow = rain * .22 * Math.pow(1 - n / 42, .76);
+      const w1 = Math.min(W*.43, p1.w*.64), w2 = Math.min(W*.43, p2.w*.64);
+      quad(p1.x-w1,p1.y,p1.x+w1,p1.y,p2.x+w2,p2.y,p2.x-w2,p2.y,
+           "rgba(149,188,223," + glow.toFixed(3) + ")");
+      if ((baseSegIdx + n) % 5 === 0 && p1.y-p2.y > .45) {
+        const f = Math.sin((baseSegIdx+n)*8.13)*.52;
+        quad(p1.x+p1.w*(f-.15),p1.y,p1.x+p1.w*(f+.15),p1.y,
+             p2.x+p2.w*(f+.084),p2.y,p2.x+p2.w*(f-.084),p2.y,
+             "rgba(166,216,248," + (glow*.85).toFixed(3) + ")");
+      }
+    }
     // lane dashes (near/mid only — at the horizon they're subpixel shimmer)
     if (n < 90 && (baseSegIdx + n) % 8 < 4) {
       for (const off of [-CFG.laneW / 2, CFG.laneW / 2]) {
@@ -1608,13 +1684,15 @@ function drawWorld(camY, rz, rx, alpha) {
         const lw2 = Math.max(1, p2.scale * 0.09 * (W / 2));
         const c1 = p1.x + off * p1.scale * (W / 2);
         const c2 = p2.x + off * p2.scale * (W / 2);
-        quad(c1 - lw1, p1.y, c1 + lw1, p1.y, c2 + lw2, p2.y, c2 - lw2, p2.y, "#cfc9b0");
+        quad(c1 - lw1, p1.y, c1 + lw1, p1.y, c2 + lw2, p2.y, c2 - lw2, p2.y, palette.stripe);
       }
     }
     // dusk haze with distance (kept thin — George: far view was too muddy)
-    const fog = Math.pow(n / CFG.drawDist, 2) * 0.32;
+    const wetMist = Math.pow(clamp((p1.relZ - 65) / 380, 0, 1), 1.25) * rain;
+    const fog = Math.pow(n / CFG.drawDist, 2) * .32 * (1-rain) + wetMist * .52;
+    const fogColor = rain > .18 ? "90,127,157," : "216,140,88,";
     if (fog > 0.02) {
-      ctx.fillStyle = "rgba(216,140,88," + fog.toFixed(3) + ")";
+      ctx.fillStyle = "rgba(" + fogColor + fog.toFixed(3) + ")";
       ctx.fillRect(0, p2.y, W, p1.y - p2.y);
     }
 
@@ -1623,6 +1701,7 @@ function drawWorld(camY, rz, rx, alpha) {
     if (p1.sprites.length) {
       ctx.save();
       ctx.beginPath(); ctx.rect(0, -3000, W, clip + 3000); ctx.clip();
+      ctx.globalAlpha = 1 - wetMist * .50;
       for (const sp of p1.sprites) {
         const img = Sprites[sp.spr];
         const worldH = sp.spr === "cactus" ? 3.9 : sp.spr === "sign" ? 3.1 : 1.5;
@@ -1653,8 +1732,35 @@ function drawWorld(camY, rz, rx, alpha) {
         ctx.save();
         ctx.translate(sx, sy - dh / 2);
         if (c.dead) ctx.rotate(Math.sin(c.spin * 2.2) * 0.9);
+        ctx.globalAlpha = 1 - wetMist * .62;
         ctx.drawImage(img, -dw / 2, -dh / 2, dw, dh);
         ctx.restore();
+        if (rain > .015 && !c.dead && c.type !== "van") {
+          // Lamps survive longer in the mist than the silhouette. Close cars kick up spray.
+          const truck = c.type === "truck";
+          const lampY = sy - dh * (truck ? .29 : .24);
+          const offset = dw * .27;
+          const pixel = Math.max(.75, Math.min(3, dw*.066));
+          ctx.save();
+          for (const side of [-1,1]) {
+            const lx = sx + side * offset;
+            ctx.fillStyle = truck ? "#ffd19c" : "#ff746a";
+            ctx.globalAlpha = rain * (.78 - wetMist * .23);
+            ctx.fillRect(lx-pixel*.5, lampY, pixel, Math.max(.8,pixel*.57));
+            ctx.globalAlpha = rain * (.27 - wetMist * .07);
+            const reflection = clamp(dw * .29, 1, 13);
+            ctx.fillRect(lx-pixel*.62, sy+1, pixel*1.24, reflection);
+            if (p1.relZ < 210 && dw > 6 && !reduceWeatherMotion) {
+              ctx.fillStyle = "#a8c6d7";
+              for (let j=0;j<3;j++) {
+                const t = (G.time * 4 + j*.32) % 1;
+                ctx.globalAlpha = rain * .27 * (1-t);
+                ctx.fillRect(lx + side*t*dw*.16,sy+t*reflection,Math.max(1, pixel*.73),1);
+              }
+            }
+          }
+          ctx.restore();
+        }
       }
       ctx.restore();
     }
@@ -1755,32 +1861,32 @@ function mirrorMap(d) {
   const t = 1 - Math.exp(-d / 140);
   return { t, scale: 1 - t };
 }
-function renderMirror(rz, alpha) {
+function renderMirror(rz, alpha, palette) {
   const g = mctx, MW = mirrorCanvas.width, MH = mirrorCanvas.height;
   const my = MH * 0.40;                       // mirror horizon
   const curve = segAt(rz + CFG.segLen * 2).curve;
   const skew = -curve * 4;
 
   const sky = g.createLinearGradient(0, 0, 0, my);
-  sky.addColorStop(0, "#150c26");
-  sky.addColorStop(0.7, "#47204a");
-  sky.addColorStop(1, "#8a4038");
+  sky.addColorStop(0, palette.mirrorSky[0]);
+  sky.addColorStop(0.7, palette.mirrorSky[1]);
+  sky.addColorStop(1, palette.mirrorSky[2]);
   g.fillStyle = sky; g.fillRect(0, 0, MW, my + 1);
-  g.fillStyle = "#6e4c30"; g.fillRect(0, my, MW, MH - my);
+  g.fillStyle = palette.mirrorGround; g.fillRect(0, my, MW, MH - my);
 
   // road receding
   const cxN = MW / 2 + skew;                  // near center
   const cxF = MW / 2 + skew * 3.2;            // far center (bends with curve)
-  g.fillStyle = "#3a3a42";
+  g.fillStyle = palette.mirrorRoad;
   g.beginPath();
   g.moveTo(cxN - MW * 0.30, MH); g.lineTo(cxN + MW * 0.30, MH);
   g.lineTo(cxF + 1.5, my); g.lineTo(cxF - 1.5, my);
   g.closePath(); g.fill();
   // rumble edges + moving lane dashes (sense of speed in the mirror)
-  g.strokeStyle = "#b9a08a"; g.lineWidth = 2;
+  g.strokeStyle = palette.mirrorEdge; g.lineWidth = 2;
   g.beginPath(); g.moveTo(cxN - MW * 0.30, MH); g.lineTo(cxF - 1.5, my); g.stroke();
   g.beginPath(); g.moveTo(cxN + MW * 0.30, MH); g.lineTo(cxF + 1.5, my); g.stroke();
-  g.fillStyle = "#cfc9b0";
+  g.fillStyle = palette.stripe;
   for (let d = 4; d < 300; d += 9) {
     if (Math.floor((d + rz) / 9) % 2 === 0) continue;
     const { t, scale } = mirrorMap(d);
@@ -2067,9 +2173,9 @@ function drawChip(x, y, label, active, fitted) {
   qtext(label, x, y + H * 0.009, Math.round(H * 0.027), { color: active ? "#ffd88f" : fitted ? "rgba(255,180,94,0.55)" : "rgba(140,140,150,0.45)", align: "center" });
 }
 
-function drawMirror(rz, alpha) {
+function drawMirror(rz, alpha, palette) {
   const mx = W * 0.33, my = H * 0.016, mw = W * 0.34, mh = H * 0.135;
-  renderMirror(rz, alpha);
+  renderMirror(rz, alpha, palette);
   ctx.fillStyle = "#0b0c10";
   roundRect(ctx, mx - 4, my - 4, mw + 8, mh + 8, 8); ctx.fill();
   ctx.drawImage(mirrorCanvas, mx, my, mw, mh);
@@ -2272,11 +2378,14 @@ function render(alpha) {
   const rx = lerp(G.px, G.playerX, alpha);
 
   const camY = CFG.camHeight + segY(rz) + Math.sin(G.time * 31) * 0.012 * (G.speed / CFG.maxSpeed);
-  drawSky(horizonY());
-  drawWorld(camY, rz, rx, alpha);
+  const rain = rainAt(rz);
+  const palette = weatherPalettes[Math.round(rain * (weatherPalettes.length - 1))];
+  drawSky(horizonY(),rain,palette);
+  drawWorld(camY,rz,rx,alpha,rain,palette);
+  drawWindshieldRain(rain);
   drawCockpit(rz, rx);
   if (G.state !== "title") {
-    drawMirror(rz, alpha);
+    drawMirror(rz, alpha, palette);
     drawHUD();
     drawButtons();
     drawJoystick();
@@ -2378,6 +2487,7 @@ requestAnimationFrame(frame);
 
 // hidden hooks for automated playtesting (no gameplay effect)
 window.__test = {
+  weather: () => rainAt(G.playerZ),
   G,
   start: startRun,
   spawnChaser: (d) => spawnChaser(d || 120),
